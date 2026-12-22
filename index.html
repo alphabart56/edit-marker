@@ -1,0 +1,1062 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="剪輯標記">
+<title>剪輯標記工具（試做版）</title>
+<style>
+  :root { --bg:#111; --panel:#1c1c1e; --line:#333; --fg:#eee; --dim:#999; --acc:#ffd60a; --in:#30d158; --out:#ff453a; --pt:#0a84ff; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  [hidden] { display:none !important; }
+  html,body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.4 -apple-system, "PingFang TC", sans-serif; }
+  body { padding:env(safe-area-inset-top) 10px env(safe-area-inset-bottom); touch-action:manipulation; }
+  button { font:inherit; color:var(--fg); background:#2c2c2e; border:1px solid var(--line); border-radius:10px; padding:10px 12px; min-width:44px; min-height:44px; }
+  button:active { background:#3a3a3c; }
+  button.on { border-color:var(--acc); color:var(--acc); }
+  .wrap { display:grid; gap:10px; max-width:1200px; margin:0 auto; padding:10px 0; }
+  @media (min-width:900px) { .wrap { grid-template-columns:minmax(0,1fr) 380px; } }
+  .stage { background:#000; border-radius:12px; overflow:hidden; display:flex; justify-content:center; align-items:center; min-height:200px; }
+  video { max-width:100%; max-height:62vh; display:block; }
+  .vwrap { position:relative; display:inline-block; line-height:0; }
+  #draw { position:absolute; inset:0; width:100%; height:100%; touch-action:none; cursor:crosshair; }
+  .drawbar { position:absolute; top:8px; right:8px; display:flex; gap:6px; line-height:1.4; }
+  .drawbar button { min-height:34px; padding:4px 10px; background:rgba(0,0,0,.6); }
+  #bmic.rec { background:#bf5af2; color:#fff; animation:pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity:.6; } }
+  .tag { font-size:12px; color:#ff6961; border:1px solid #ff6961; border-radius:999px; padding:1px 7px; white-space:nowrap; }
+  .empty { padding:40px 20px; text-align:center; color:var(--dim); }
+  .readout { display:flex; gap:14px; align-items:baseline; font-variant-numeric:tabular-nums; font-family:Menlo, monospace; }
+  .readout .f { font-size:26px; color:var(--acc); }
+  .readout .tc { font-size:18px; }
+  .badge { font-family:-apple-system, "PingFang TC", sans-serif; font-size:13px; padding:3px 8px; border-radius:999px; white-space:nowrap; }
+  .badge.hit { color:#000; font-weight:700; }
+  .readout.hit .f { color:#000; padding:0 6px; border-radius:6px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .panel { background:var(--panel); border-radius:12px; padding:10px; display:grid; gap:10px; }
+  #timeline { width:100%; height:78px; display:block; border-radius:8px 8px 0 0; background:#000; touch-action:none; cursor:text; }
+  #overview { width:100%; height:16px; display:block; border-radius:0 0 8px 8px; background:#0b0b0c; touch-action:none; cursor:grab; margin-top:-10px; }
+  .zoom { display:flex; gap:8px; align-items:center; }
+  .zoom input[type=range] { flex:1; accent-color:var(--acc); }
+  .zoom button { min-height:36px; padding:4px 10px; }
+  #jog { height:56px; border-radius:8px; background:repeating-linear-gradient(90deg,#2c2c2e 0 6px,#232325 6px 12px); display:flex; align-items:center; justify-content:center; color:var(--dim); touch-action:none; user-select:none; -webkit-user-select:none; }
+  .marks { display:grid; gap:8px; max-height:60vh; overflow:auto; position:relative; }
+  .mk { border:1px solid var(--line); border-left:5px solid var(--pt); border-radius:10px; padding:8px; display:grid; gap:6px; }
+  .mk.range { border-left-color:var(--out); }
+  .mk.active { background:#2a2a12; border-color:var(--acc); box-shadow:0 0 0 1px var(--acc); }
+  .mk .hd { display:flex; gap:8px; align-items:center; font-family:Menlo, monospace; font-size:13px; }
+  .mk .hd span { flex:1; }
+  .mk button { min-height:34px; padding:4px 10px; }
+  textarea { width:100%; min-height:52px; font:inherit; color:var(--fg); background:#000; border:1px solid var(--line); border-radius:8px; padding:6px; }
+  select { font:inherit; color:var(--fg); background:#2c2c2e; border:1px solid var(--line); border-radius:8px; padding:8px; }
+  .hint { color:var(--dim); font-size:13px; }
+  .pending { color:var(--in); font-family:Menlo, monospace; }
+  label.file { display:inline-block; }
+  input[type=file] { display:none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div style="display:grid; gap:10px;">
+    <div class="stage" id="stage">
+      <div class="empty" id="empty">按下方「開啟影片」，從「檔案」App 選預覽影片。<br>影片只在這台裝置上讀，不會上傳。</div>
+      <div class="vwrap" id="vwrap" hidden>
+        <video id="v" playsinline webkit-playsinline preload="auto"></video>
+        <canvas id="draw"></canvas>
+        <div class="drawbar" id="drawbar" hidden>
+          <button id="dundo" title="復原上一筆（Ctrl+Z）">↶ 復原一筆</button>
+          <button id="dclear">清除這格的圈選</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="row" style="justify-content:space-between">
+        <div class="readout"><span class="f" id="fr">#—</span><span class="tc" id="tc">--:--:--:--</span><span class="hint" id="tot"></span><span class="badge" id="badge" hidden></span></div>
+        <div class="row">
+          <label class="file"><input type="file" id="file" accept="video/*,.mp4,.mov"><button type="button" onclick="file.click()">開啟影片</button></label>
+          <span class="hint" id="fpsnote"></span>
+          <select id="fps" title="格率">
+            <option value="24000/1001" selected>23.976</option>
+            <option value="24/1">24</option>
+            <option value="25/1">25</option>
+            <option value="30000/1001">29.97</option>
+            <option value="30/1">30</option>
+            <option value="50/1">50</option>
+            <option value="60000/1001">59.94</option>
+            <option value="60/1">60</option>
+          </select>
+        </div>
+      </div>
+
+      <canvas id="timeline"></canvas>
+      <canvas id="overview" title="整支影片：拖這裡左右移動時間軸"></canvas>
+      <div class="zoom">
+        <button id="zout" title="縮小（-）">－</button>
+        <input type="range" id="zslider" min="0" max="1000" value="0" title="時間軸縮放">
+        <button id="zin" title="放大（=）">＋</button>
+        <button id="zfit" title="顯示整支（\）">全部</button>
+        <button id="bsnap" class="on" title="吸附到標記（S）">吸附</button>
+      </div>
+      <div id="jog">← 在這裡左右滑：逐格微調 →</div>
+
+      <div class="row">
+        <button id="b-1s">−1秒</button>
+        <button id="b-1f">◀ 1格</button>
+        <button id="bplay" style="min-width:80px">▶ 播放</button>
+        <button id="b+1f">1格 ▶</button>
+        <button id="b+1s">+1秒</button>
+      </div>
+      <div class="row">
+        <button id="bpt" style="border-color:var(--pt)">＋ 標記這一格</button>
+        <button id="bin" style="border-color:var(--in)">入點 [</button>
+        <button id="bout" style="border-color:var(--out)">出點 ]</button>
+        <button id="bmic" style="border-color:#bf5af2" title="按一下：標記這一格並開始聽你說；再按一下停止（V）">🎤 語音標記</button>
+        <span class="pending" id="pending"></span>
+      </div>
+      <div class="hint">鍵盤：空白鍵播放／暫停、← → 逐格、Shift+← → 一秒、M 標記、I 入點、O 出點、V 語音標記、= 放大／- 縮小／\ 顯示整支、S 吸附開關。直接在影片畫面上畫圈，就會自動標記這一格（播放中畫會先暫停）。時間軸：觸控板捏合或 Ctrl＋滾輪縮放，滾輪左右移動；iPad 用兩指捏合縮放。</div>
+    </div>
+  </div>
+
+  <div class="panel" style="align-content:start">
+    <div class="hint" id="exportmsg" hidden></div>
+    <div class="row" style="justify-content:space-between">
+      <strong>標記 <span id="cnt">0</span></strong>
+      <div class="row">
+        <button id="bcopy" title="把所有修改變成文字，貼到 LINE">複製文字</button>
+        <button id="bpdf" title="整理成附截圖的 PDF，用分享傳到 LINE">分享 PDF</button>
+        <button id="bexp" title="給 Claude 讀的標記檔">匯出 .md</button>
+        <button id="bclr">全部清除</button>
+      </div>
+    </div>
+    <div class="hint">播放頭走到標記時，這裡會自動跳到那一條並亮起來。說明欄可以直接打字，或按 iPad 鍵盤上的麥克風用講的。電腦上按 Enter 直接進亮起那條的說明欄，打完按 Esc 離開。</div>
+    <div class="marks" id="marks"></div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const v = $('v'), tl = $('timeline'), ctx = tl.getContext('2d');
+let fpsN = 24000, fpsD = 1001, fps = fpsN / fpsD;
+let total = 0;          // 總格數
+let cur = 0;            // 目前格數（以我們自己的計數為準）
+let videoName = '';
+let marks = [];         // {id, type:'point'|'range', a, b, note}
+let pendingIn = null;
+
+// ---------- 格數 / 時間碼 ----------
+function tc(n) {
+  const base = Math.round(fps);           // 23.976 → 24（非丟格）
+  const f = n % base, s = Math.floor(n / base);
+  const p = x => String(x).padStart(2, '0');
+  return `${p(Math.floor(s / 3600))}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}:${p(f)}`;
+}
+const timeToFrame = t => Math.floor(t * fps + 1e-4);
+const frameToTime = n => (n + 0.5) / fps;   // 跳到那一格的正中間，避免落在邊界上偏一格
+
+function setFps(val) {
+  [fpsN, fpsD] = val.split('/').map(Number);
+  fps = fpsN / fpsD;
+  calcTotal();
+  render();
+}
+// 總格數：格率跟檔頭讀到的一樣時，直接用檔頭記的格數（最準）；否則用長度換算
+function calcTotal() {
+  if (detected && detected.value === $('fps').value && detected.frames) total = detected.frames;
+  else if (v.duration) total = Math.round(v.duration * fps);
+  if ($('tot')) $('tot').textContent = total ? `/ ${total} 格` : '';
+}
+$('fps').onchange = e => {
+  setFps(e.target.value); save();
+  setFpsNote(detected && detected.value !== e.target.value ? '⚠️ 跟影片檔頭的格率不同' : (detected ? '自動' : '手動'));
+};
+function setFpsNote(t) { $('fpsnote').textContent = t; }
+
+// ---------- 從 MP4／MOV 檔頭讀格率 ----------
+// 只讀檔案裡記錄影片資訊的那一小段（moov），不讀整支影片，也不上傳。
+const 常見格率 = ['24000/1001', '24/1', '25/1', '30000/1001', '30/1', '50/1', '60000/1001', '60/1'];
+let detected = null;  // {value:'24000/1001', frames:1450, label:'23.976'}
+async function readBytes(file, start, len) {
+  return new DataView(await file.slice(start, start + len).arrayBuffer());
+}
+async function findTopBox(file, type) {
+  let pos = 0;
+  while (pos + 8 <= file.size) {
+    const h = await readBytes(file, pos, 16);
+    let size = h.getUint32(0);
+    const t = String.fromCharCode(h.getUint8(4), h.getUint8(5), h.getUint8(6), h.getUint8(7));
+    let hdr = 8;
+    if (size === 1) { size = Number(h.getBigUint64(8)); hdr = 16; }
+    else if (size === 0) size = file.size - pos;
+    if (size < 8) return null;
+    if (t === type) return { start: pos + hdr, end: pos + size };
+    pos += size;
+  }
+  return null;
+}
+function* boxes(dv, start, end) {
+  let pos = start;
+  while (pos + 8 <= end) {
+    let size = dv.getUint32(pos);
+    const t = String.fromCharCode(dv.getUint8(pos + 4), dv.getUint8(pos + 5), dv.getUint8(pos + 6), dv.getUint8(pos + 7));
+    let hdr = 8;
+    if (size === 1) { size = Number(dv.getBigUint64(pos + 8)); hdr = 16; }
+    else if (size === 0) size = end - pos;
+    if (size < 8 || pos + size > end) return;
+    yield { type: t, start: pos + hdr, end: pos + size };
+    pos += size;
+  }
+}
+const child = (dv, b, type) => { for (const c of boxes(dv, b.start, b.end)) if (c.type === type) return c; return null; };
+async function detectFps(file) {
+  const moov = await findTopBox(file, 'moov');
+  if (!moov) return null;
+  const dv = await readBytes(file, moov.start, moov.end - moov.start);
+  const root = { start: 0, end: dv.byteLength };
+  for (const trak of boxes(dv, root.start, root.end)) {
+    if (trak.type !== 'trak') continue;
+    const mdia = child(dv, trak, 'mdia'); if (!mdia) continue;
+    const hdlr = child(dv, mdia, 'hdlr'); if (!hdlr) continue;
+    const handler = String.fromCharCode(...[0, 1, 2, 3].map(i => dv.getUint8(hdlr.start + 8 + i)));
+    if (handler !== 'vide') continue;
+    const mdhd = child(dv, mdia, 'mdhd');
+    const ver = dv.getUint8(mdhd.start);
+    const timescale = dv.getUint32(mdhd.start + (ver === 1 ? 20 : 12));
+    const stts = child(dv, child(dv, child(dv, mdia, 'minf'), 'stbl'), 'stts');
+    const n = dv.getUint32(stts.start + 4);
+    let frames = 0, dur = 0, bestDelta = 0, bestCount = 0;
+    for (let i = 0; i < n; i++) {
+      const cnt = dv.getUint32(stts.start + 8 + i * 8), delta = dv.getUint32(stts.start + 12 + i * 8);
+      frames += cnt; dur += cnt * delta;
+      if (cnt > bestCount) { bestCount = cnt; bestDelta = delta; }
+    }
+    if (!timescale || !bestDelta) return null;
+    const rate = timescale / bestDelta;   // 用最常出現的每格長度算，不受片尾不完整影響
+    // 對到最接近的標準格率（差 0.02% 以內；30 和 29.97 只差 0.1%，不能放太寬）
+    let value = null, bestErr = 0.0002;
+    for (const r of 常見格率) {
+      const [a, b] = r.split('/').map(Number), err = Math.abs(a / b - rate) / rate;
+      if (err < bestErr) { bestErr = err; value = r; }
+    }
+    if (!value) value = `${timescale}/${bestDelta}`;
+    return { value, frames, rate };
+  }
+  return null;
+}
+
+// ---------- 開啟影片 ----------
+$('file').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  videoName = f.name;
+  detected = null;
+  try { detected = await detectFps(f); } catch (err) { console.warn('讀格率失敗', err); }
+  load();   // 先載入這支影片之前存的標記
+  if (detected) {
+    const sel = $('fps');
+    if (![...sel.options].some(o => o.value === detected.value)) {
+      sel.add(new Option(detected.rate.toFixed(3), detected.value));
+    }
+    sel.value = detected.value;
+    setFps(detected.value);
+    setFpsNote('自動');
+    save();
+  } else {
+    setFpsNote('⚠️ 讀不到格率，請手動選');
+  }
+  v.src = URL.createObjectURL(f);
+  $('vwrap').hidden = false; $('empty').hidden = true;
+};
+v.addEventListener('loadedmetadata', () => {
+  calcTotal();
+  span = total; viewStart = 0; syncSlider();
+  seekFrame(0);
+});
+
+function seekFrame(n) {
+  n = Math.max(0, Math.min(total ? total - 1 : n, n));
+  cur = n;
+  keepVisible();
+  if (!v.paused) v.pause();
+  v.currentTime = frameToTime(n);
+  render();
+}
+
+// 播放時用 requestVideoFrameCallback 拿到實際顯示的那一格
+function onFrame(now, meta) {
+  if (!v.paused) { cur = timeToFrame(meta.mediaTime); keepVisible(true); render(); }
+  v.requestVideoFrameCallback(onFrame);
+}
+if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) v.requestVideoFrameCallback(onFrame);
+else v.addEventListener('timeupdate', () => { if (!v.paused) { cur = timeToFrame(v.currentTime); render(); } });
+
+v.addEventListener('pause', () => { cur = timeToFrame(v.currentTime); seekFrame(cur); });
+v.addEventListener('play', render);
+
+function togglePlay() { if (!v.src) return; v.paused ? v.play() : v.pause(); }
+
+// ---------- 畫面更新 ----------
+// 文字有變才寫入：播放中每格重寫按鈕文字，會讓滑鼠按住期間的點擊被瀏覽器丟掉
+function setText(id, t) { const el = $(id); if (el.textContent !== t) el.textContent = t; }
+function render() {
+  setText('fr', '#' + String(cur).padStart(5, '0'));
+  const st = playheadState(), bd = $('badge'), ro = $('fr').parentElement;
+  bd.hidden = !st.hit;
+  setText('badge', st.text || '');
+  bd.className = 'badge' + (st.hit ? ' hit' : '');
+  bd.style.background = st.hit ? st.color : '';
+  ro.classList.toggle('hit', !!st.hit);
+  $('fr').style.background = st.hit ? st.color : '';
+  setText('tc', tc(cur));
+  setText('bplay', v.paused ? '▶ 播放' : '❚❚ 暫停');
+  setText('pending', pendingIn != null ? `入點 #${pendingIn}，等出點…` : '');
+  drawTimeline();
+  followMark();
+  drawOverlay();
+}
+
+// ---------- 清單跟著播放頭 ----------
+// 只有剛好對到才算：單格標記要剛好在那一格；區段要在入點到出點之間（含入點、出點）。
+let activeId = null;
+function markAt(n) {
+  return marks.find(m => m.type === 'point' && m.a === n)
+      || marks.find(m => m.type === 'range' && n >= m.a && n <= m.b)
+      || null;
+}
+function followMark(force) {
+  const m = markAt(cur);
+  const id = m ? m.id : null;
+  if (id === activeId && !force) return;
+  activeId = id;
+  document.querySelectorAll('.mk').forEach(el => el.classList.toggle('active', el.dataset.id === id));
+  if (id) {
+    const el = document.querySelector(`.mk[data-id="${id}"]`);
+    // 只捲清單本身，不捲整頁（窄螢幕時清單在影片下方，捲整頁會把影片捲走）
+    const box = $('marks');
+    if (el) {
+      const top = el.offsetTop, bottom = top + el.offsetHeight;
+      if (top < box.scrollTop) box.scrollTo({ top, behavior: 'smooth' });
+      else if (bottom > box.scrollTop + box.clientHeight) box.scrollTo({ top: bottom - box.clientHeight, behavior: 'smooth' });
+    }
+  }
+}
+
+// 播放頭是否剛好在某個標記那一格
+const 標記色 = { point: '#0a84ff', in: '#30d158', out: '#ff453a' };
+function playheadState() {
+  const idx = m => marks.indexOf(m) + 1;
+  for (const m of marks) {
+    if (m.type === 'point' && m.a === cur) return { hit: true, color: 標記色.point, text: `🎯 正好在標記 ${idx(m)}` };
+    if (m.type === 'range' && m.a === cur) return { hit: true, color: 標記色.in, text: `🎯 正好在標記 ${idx(m)} 的入點` };
+    if (m.type === 'range' && m.b === cur) return { hit: true, color: 標記色.out, text: `🎯 正好在標記 ${idx(m)} 的出點` };
+  }
+  return {};
+}
+
+// ---------- 時間軸縮放 ----------
+// view：畫面上看得到的範圍，從 viewStart 格開始，共 span 格
+const ov = $('overview'), octx = ov.getContext('2d');
+let viewStart = 0, span = 0;
+const MIN_SPAN = 24;                 // 最放大時，整條時間軸約 1 秒（每格很寬，好點）
+const maxSpan = () => Math.max(MIN_SPAN, total);
+function clampView() {
+  span = Math.min(maxSpan(), Math.max(MIN_SPAN, span || maxSpan()));
+  viewStart = Math.min(Math.max(0, viewStart), Math.max(0, total - span));
+}
+function setSpan(newSpan, anchorFrame, anchorRatio) {
+  // 以 anchorFrame 為中心縮放，讓它在畫面上的位置不變
+  if (anchorFrame == null) { anchorFrame = cur; anchorRatio = (cur - viewStart) / span; if (anchorRatio < 0 || anchorRatio > 1) anchorRatio = 0.5; }
+  span = newSpan; clampView();
+  viewStart = anchorFrame - anchorRatio * span; clampView();
+  syncSlider(); render();
+}
+// 滑桿用對數刻度，拉起來比較均勻
+function syncSlider() {
+  const r = Math.log(maxSpan() / span) / Math.log(maxSpan() / MIN_SPAN || 2);
+  $('zslider').value = Math.round((isFinite(r) ? r : 0) * 1000);
+}
+$('zslider').oninput = e => setSpan(maxSpan() / Math.pow(maxSpan() / MIN_SPAN, e.target.value / 1000));
+$('zin').onclick = () => setSpan(span / 1.6);
+$('zout').onclick = () => setSpan(span * 1.6);
+$('zfit').onclick = () => { span = maxSpan(); viewStart = 0; clampView(); syncSlider(); render(); };
+
+// 播放頭跑出畫面時，把畫面移過去（播放中：翻頁；手動跳：置中）
+function keepVisible(playing) {
+  if (!total || !span) return;
+  if (cur < viewStart || cur >= viewStart + span) {
+    viewStart = playing ? cur - span * 0.05 : cur - span / 2;
+    clampView();
+  }
+}
+
+// 座標換算
+const fx = (n, W) => (n - viewStart) / span * W;           // 格 → x（那一格的左邊）
+const xf = (px, W) => Math.floor(viewStart + px / W * span); // x → 格
+
+// 刻度間隔：挑一個讓刻度至少相距 70px 的值
+const 刻度候選 = [1, 2, 3, 6, 12, 24, 48, 120, 240, 480, 720, 1440, 2880, 7200, 14400, 28800, 86400];
+function niceStep(W) {
+  const base = Math.round(fps);
+  const list = 刻度候選.map(k => k <= 12 ? k : Math.round(k / 24 * base));
+  return list.find(k => k / span * W >= 70) || list[list.length - 1];
+}
+
+function drawTimeline() {
+  const dpr = devicePixelRatio || 1, W = tl.clientWidth, H = tl.clientHeight;
+  if (tl.width !== Math.round(W * dpr) || tl.height !== Math.round(H * dpr)) { tl.width = Math.round(W * dpr); tl.height = Math.round(H * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  drawOverview();
+  if (!total) return;
+  clampView();
+  const x = n => fx(n, W);
+  const pxPerFrame = W / span;
+  const RULER = 18, top = RULER + 4, bot = H - 4;
+
+  // 尺規
+  ctx.fillStyle = '#161618'; ctx.fillRect(0, 0, W, RULER);
+  const step = niceStep(W);
+  const first = Math.floor(viewStart / step) * step;
+  ctx.font = '11px Menlo, monospace'; ctx.textBaseline = 'middle';
+  for (let n = first; n <= viewStart + span; n += step) {
+    const px = x(n);
+    ctx.fillStyle = '#555'; ctx.fillRect(px, 0, 1, RULER);
+    ctx.fillStyle = '#999';
+    ctx.fillText(step < Math.round(fps) ? `#${n}` : tc(n), px + 3, RULER / 2);
+  }
+  // 放大到看得出一格一格時，畫出每一格的格線
+  if (pxPerFrame >= 6) {
+    ctx.fillStyle = '#222';
+    for (let n = Math.floor(viewStart); n <= viewStart + span; n++) ctx.fillRect(x(n), top, 1, bot - top);
+  }
+
+  // 標記（寬度至少一格；放大時剛好佔滿那一格）
+  const fw = Math.max(3, pxPerFrame);
+  for (const m of marks) {
+    if (m.type === 'range') {
+      if (x(m.b + 1) < 0 || x(m.a) > W) continue;
+      ctx.fillStyle = 'rgba(255,69,58,.40)';
+      ctx.fillRect(x(m.a), top, Math.max(2, x(m.b + 1) - x(m.a)), bot - top);
+      ctx.fillStyle = 標記色.in;  ctx.fillRect(x(m.a), top, Math.min(fw, 4), bot - top);
+      ctx.fillStyle = 標記色.out; ctx.fillRect(x(m.b + 1) - Math.min(fw, 4), top, Math.min(fw, 4), bot - top);
+    } else {
+      ctx.fillStyle = 標記色.point;
+      ctx.fillRect(pxPerFrame >= 3 ? x(m.a) : x(m.a) - 1, top, fw, bot - top);
+    }
+  }
+  if (pendingIn != null) { ctx.fillStyle = '#30d158'; ctx.fillRect(x(pendingIn), 0, Math.max(3, pxPerFrame), H); }
+
+  // 播放頭：放大時是「那一格的框」，縮小時是一條線；剛好對準標記 → 變粗、變成標記的顏色、上下加三角形
+  const st = playheadState();
+  const px = pxPerFrame >= 6 ? x(cur) + pxPerFrame / 2 : x(cur);
+  if (pxPerFrame >= 6) {
+    ctx.strokeStyle = st.hit ? st.color : '#ffd60a'; ctx.lineWidth = 2;
+    ctx.strokeRect(x(cur) + 1, top - 2, pxPerFrame - 2, bot - top + 4);
+  }
+  if (st.hit) {
+    ctx.fillStyle = st.color;
+    ctx.fillRect(px - 3, 0, 7, H);
+    ctx.beginPath(); ctx.moveTo(px - 9, 0); ctx.lineTo(px + 9, 0); ctx.lineTo(px, 11); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(px - 9, H); ctx.lineTo(px + 9, H); ctx.lineTo(px, H - 11); ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.strokeRect(px - 3.5, 0.5, 8, H - 1);
+  } else {
+    ctx.fillStyle = '#ffd60a'; ctx.fillRect(px - 1, 0, 3, H);
+  }
+}
+
+// 下方的總覽條：整支影片＋目前看得到的範圍框，拖它可以左右移動
+function drawOverview() {
+  const dpr = devicePixelRatio || 1, W = ov.clientWidth, H = ov.clientHeight;
+  if (ov.width !== Math.round(W * dpr) || ov.height !== Math.round(H * dpr)) { ov.width = Math.round(W * dpr); ov.height = Math.round(H * dpr); }
+  octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  octx.clearRect(0, 0, W, H);
+  if (!total) return;
+  const x = n => n / total * W;
+  for (const m of marks) {
+    octx.fillStyle = m.type === 'range' ? 'rgba(255,69,58,.7)' : 標記色.point;
+    octx.fillRect(x(m.a), 4, Math.max(2, m.type === 'range' ? x(m.b + 1) - x(m.a) : 2), H - 8);
+  }
+  if (span < total) {
+    octx.fillStyle = 'rgba(255,255,255,.12)';
+    octx.fillRect(x(viewStart), 0, Math.max(6, x(viewStart + span) - x(viewStart)), H);
+    octx.strokeStyle = 'rgba(255,255,255,.6)'; octx.lineWidth = 1;
+    octx.strokeRect(x(viewStart) + .5, .5, Math.max(6, x(viewStart + span) - x(viewStart)) - 1, H - 1);
+  }
+  octx.fillStyle = '#ffd60a'; octx.fillRect(x(cur), 0, 2, H);
+}
+ov.addEventListener('pointerdown', e => {
+  if (!total || span >= total) return;
+  ov.setPointerCapture(e.pointerId);
+  const go = ev => {
+    const r = ov.getBoundingClientRect();
+    viewStart = (ev.clientX - r.left) / r.width * total - span / 2; clampView(); render();
+  };
+  go(e);
+  const up = () => { ov.removeEventListener('pointermove', go); ov.removeEventListener('pointerup', up); ov.removeEventListener('pointercancel', up); };
+  ov.addEventListener('pointermove', go); ov.addEventListener('pointerup', up); ov.addEventListener('pointercancel', up);
+});
+addEventListener('resize', drawTimeline);
+
+// ---------- 時間軸操作 ----------
+// 吸附：拖曳時靠近標記（8px 內）就直接吸到那一格
+let snap = true;
+function toggleSnap() { snap = !snap; $('bsnap').classList.toggle('on', snap); }
+$('bsnap').onclick = toggleSnap;
+function snapTargets() {
+  const t = [];
+  for (const m of marks) { t.push(m.a); if (m.type === 'range') t.push(m.b); }
+  if (pendingIn != null) t.push(pendingIn);
+  return t;
+}
+function tlFrame(e) {
+  const r = tl.getBoundingClientRect(), W = r.width, px = e.clientX - r.left;
+  let n = Math.max(0, Math.min(total - 1, xf(px, W)));
+  if (snap) {
+    let best = null, bd = 9;
+    for (const t of snapTargets()) {
+      const tx = fx(t, W) + Math.min(W / span, 6) / 2;  // 那一格的中間附近
+      const d = Math.abs(tx - px);
+      if (d < bd) { bd = d; best = t; }
+    }
+    if (best != null) n = best;
+  }
+  return n;
+}
+
+// 一指（或滑鼠）拖：找位置；兩指捏合：縮放＋左右移動
+const ptrs = new Map();
+let pinch = null;
+tl.addEventListener('pointerdown', e => {
+  if (!total) return;
+  try { tl.setPointerCapture(e.pointerId); } catch (_) {}
+  ptrs.set(e.pointerId, e.clientX);
+  if (ptrs.size === 2) {
+    const [x1, x2] = [...ptrs.values()];
+    const r = tl.getBoundingClientRect();
+    const mid = (x1 + x2) / 2 - r.left;
+    pinch = { d: Math.abs(x2 - x1) || 1, span0: span, anchor: viewStart + mid / r.width * span };
+    return;
+  }
+  seekFrame(tlFrame(e));
+});
+tl.addEventListener('pointermove', e => {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.set(e.pointerId, e.clientX);
+  if (pinch && ptrs.size === 2) {
+    const [x1, x2] = [...ptrs.values()];
+    const r = tl.getBoundingClientRect();
+    const mid = (x1 + x2) / 2 - r.left;
+    span = pinch.span0 * pinch.d / (Math.abs(x2 - x1) || 1); clampView();
+    viewStart = pinch.anchor - mid / r.width * span; clampView();
+    syncSlider(); render();
+    return;
+  }
+  if (!pinch) seekFrame(tlFrame(e));
+});
+const ptrUp = e => { ptrs.delete(e.pointerId); if (ptrs.size === 0) pinch = null; };
+tl.addEventListener('pointerup', ptrUp);
+tl.addEventListener('pointercancel', ptrUp);
+
+// 滾輪：觸控板捏合（Ctrl＋滾輪）縮放；其他滾動都當作左右移動
+tl.addEventListener('wheel', e => {
+  if (!total) return;
+  e.preventDefault();
+  const r = tl.getBoundingClientRect();
+  if (e.ctrlKey || e.metaKey || e.altKey) {
+    const ratio = (e.clientX - r.left) / r.width;
+    const anchor = viewStart + ratio * span;
+    setSpan(span * Math.exp(Math.max(-50, Math.min(50, e.deltaY)) * 0.01), anchor, ratio);  // 滑鼠一格最多約 1.6 倍，觸控板捏合很細
+  } else {
+    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    viewStart += d / r.width * span; clampView(); render();
+  }
+}, { passive: false });
+
+// 微調條：每滑 14px 動一格
+const jog = $('jog');
+jog.addEventListener('pointerdown', e => {
+  if (!total) return;
+  jog.setPointerCapture(e.pointerId);
+  let lastX = e.clientX, acc = 0;
+  const mv = ev => {
+    acc += ev.clientX - lastX; lastX = ev.clientX;
+    const d = Math.trunc(acc / 14);
+    if (d) { acc -= d * 14; seekFrame(cur + d); }
+  };
+  const up = () => { jog.removeEventListener('pointermove', mv); jog.removeEventListener('pointerup', up); };
+  jog.addEventListener('pointermove', mv); jog.addEventListener('pointerup', up);
+});
+
+// 按鈕
+const sec = () => Math.round(fps);
+$('b-1f').onclick = () => seekFrame(cur - 1);
+$('b+1f').onclick = () => seekFrame(cur + 1);
+$('b-1s').onclick = () => seekFrame(cur - sec());
+$('b+1s').onclick = () => seekFrame(cur + sec());
+// 播放鍵在「按下」那一刻就觸發，不等放開，避免點擊被吃掉
+$('bplay').addEventListener('pointerdown', e => { if (e.button === 0) { e.preventDefault(); togglePlay(); } });
+$('bplay').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); togglePlay(); } });
+
+// ---------- 在畫面上畫圈 ----------
+// 圈選存成 0～1 的相對座標，跟影片解析度無關（預覽影片、原始影片都對得上）。
+// 規則：停在哪一格畫，就標記哪一格。這一格已有單格標記 → 畫在那個標記上；沒有 → 自動新增一個單格標記。
+const dc = $('draw'), dctx = dc.getContext('2d');
+const hasDraw = m => !!(m.draw && m.draw.length);
+function strokeWidth(W) { return Math.max(3, W * 0.008); }
+function paintStrokes(g, strokes, W, H) {
+  g.save();
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  for (const pass of [{ c: 'rgba(255,255,255,.9)', w: 2.4 }, { c: '#ff2d2d', w: 1 }]) {   // 先畫白邊再畫紅線，什麼背景都看得清楚
+    g.strokeStyle = pass.c; g.lineWidth = strokeWidth(W) * pass.w;
+    for (const st of strokes) {
+      if (!st.length) continue;
+      g.beginPath(); g.moveTo(st[0][0] * W, st[0][1] * H);
+      if (st.length === 1) g.lineTo(st[0][0] * W + 0.1, st[0][1] * H);
+      for (const [x, y] of st.slice(1)) g.lineTo(x * W, y * H);
+      g.stroke();
+    }
+  }
+  g.restore();
+}
+function drawMarkAt(n) { return marks.find(m => m.type === 'point' && m.a === n && hasDraw(m)) || null; }
+let drawing = null;   // 正在畫的這一筆 {mark, stroke}
+function drawOverlay() {
+  const r = dc.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  const W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
+  if (!W || !H) return;
+  if (dc.width !== W || dc.height !== H) { dc.width = W; dc.height = H; }
+  dctx.clearRect(0, 0, W, H);
+  const m = drawing ? drawing.mark : drawMarkAt(cur);
+  $('drawbar').hidden = !(v.paused && m && hasDraw(m));
+  if (m && m.draw) paintStrokes(dctx, m.draw, W, H);
+}
+addEventListener('resize', drawOverlay);
+v.addEventListener('loadeddata', drawOverlay);
+
+function relPos(e) {
+  const r = dc.getBoundingClientRect();
+  return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))]
+    .map(x => Math.round(x * 10000) / 10000);
+}
+dc.addEventListener('pointerdown', e => {
+  if (!v.src || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  e.preventDefault();
+  try { dc.setPointerCapture(e.pointerId); } catch (_) {}
+  if (!v.paused) {                    // 播放中一畫就先停下，並以影片真正停住的那一格為準
+    v.pause();
+    cur = timeToFrame(v.currentTime);
+    render();
+  }
+  drawing = { mark: null, stroke: [relPos(e)], startX: e.clientX, startY: e.clientY, moved: false };
+});
+dc.addEventListener('pointermove', e => {
+  if (!drawing) return;
+  if (!drawing.moved && Math.hypot(e.clientX - drawing.startX, e.clientY - drawing.startY) < 4) return;  // 輕點不算畫
+  if (!drawing.mark) {
+    // 第一次真的畫下去：找這一格的單格標記，沒有就自動新增
+    let m = marks.find(x => x.type === 'point' && x.a === cur);
+    if (!m) { m = { id: uid(), type: 'point', a: cur, note: '' }; marks.push(m); marks.sort((x, y) => x.a - y.a); }
+    m.draw = m.draw || [];
+    m.draw.push(drawing.stroke);
+    drawing.mark = m; drawing.moved = true;
+  }
+  drawing.stroke.push(relPos(e));
+  drawOverlay();
+});
+const endDraw = () => {
+  if (!drawing) return;
+  const made = drawing.moved;
+  drawing = null;
+  if (made) { save(); renderMarks(); render(); } else drawOverlay();
+};
+dc.addEventListener('pointerup', endDraw);
+dc.addEventListener('pointercancel', endDraw);
+
+function undoStroke() {
+  const m = drawMarkAt(cur); if (!m) return;
+  m.draw.pop(); save(); renderMarks(); render();
+}
+$('dundo').onclick = undoStroke;
+$('dclear').onclick = () => {
+  const m = drawMarkAt(cur); if (!m) return;
+  if (!confirm('清除這一格的所有圈選？（標記和說明會保留）')) return;
+  m.draw = []; save(); renderMarks(); render();
+};
+
+// 圈選範圍：給文字匯出用（例如「畫面下方偏左（橫 12–40%、直 60–75%）」）
+function bbox(m) {
+  let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+  for (const st of m.draw) for (const [x, y] of st) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  return { x0, y0, x1, y1 };
+}
+function regionText(m) {
+  const b = bbox(m), cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+  const v3 = cy < 1 / 3 ? '上方' : cy < 2 / 3 ? '中間' : '下方';
+  const h3 = cx < 1 / 3 ? '偏左' : cx < 2 / 3 ? '' : '偏右';
+  const name = v3 === '中間' && !h3 ? '畫面正中間' : `畫面${v3}${h3}`;
+  const pct = x => Math.round(x * 100);
+  return `${name}（橫 ${pct(b.x0)}–${pct(b.x1)}%、直 ${pct(b.y0)}–${pct(b.y1)}%）`;
+}
+
+// ---------- 標記 ----------
+const uid = () => Math.random().toString(36).slice(2, 8);
+function addPoint() { if (!v.src) return; v.pause(); marks.push({ id: uid(), type: 'point', a: cur, note: '' }); afterAdd(); }
+function setIn() { if (!v.src) return; v.pause(); pendingIn = cur; render(); }
+function setOut() {
+  if (!v.src) return; v.pause();
+  if (pendingIn == null) { pendingIn = cur; render(); return; }
+  const a = Math.min(pendingIn, cur), b = Math.max(pendingIn, cur);
+  pendingIn = null;
+  marks.push({ id: uid(), type: 'range', a, b, note: '' });
+  afterAdd();
+}
+function afterAdd() {
+  marks.sort((x, y) => x.a - y.a);
+  save(); renderMarks(); render();
+}
+$('bpt').onclick = addPoint;
+$('bin').onclick = setIn;
+$('bout').onclick = setOut;
+
+// ---------- 🎤 語音標記 ----------
+// 按一下：停在這一格、標記它（這一格已有標記就沿用；在區段裡就加到那個區段），並開始聽寫；再按一下停止。
+// 用瀏覽器內建的語音辨識（Safari 用 Apple、Chrome 用 Google），聲音會送到它們的伺服器轉成文字。
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, recMark = null, recBase = '';
+function micTarget() {
+  return marks.find(m => m.type === 'point' && m.a === cur)
+      || marks.find(m => m.type === 'range' && cur >= m.a && cur <= m.b)
+      || null;
+}
+function noteBox(m) { return document.querySelector(`.mk[data-id="${m.id}"] textarea`); }
+function setMicUI(on) { $('bmic').classList.toggle('rec', on); setText('bmic', on ? '■ 停止聽寫' : '🎤 語音標記'); }
+function stopMic() { if (rec) { try { rec.stop(); } catch (_) {} } }
+function startMic() {
+  if (!v.src) return;
+  if (rec) { stopMic(); return; }
+  if (!v.paused) { v.pause(); cur = timeToFrame(v.currentTime); }
+  let m = micTarget();
+  if (!m) { m = { id: uid(), type: 'point', a: cur, note: '' }; marks.push(m); afterAdd(); }
+  recMark = m;
+  recBase = m.note.trim() ? m.note.trim() + '\n' : '';
+  if (!SR) {
+    // 不支援：至少把說明欄打開，讓你用鍵盤的麥克風
+    const ta = noteBox(m); if (ta) ta.focus();
+    showMsg('這個瀏覽器不支援網頁語音辨識。已經幫你標記好了，請點說明欄、用鍵盤上的麥克風講。（Mac 請用 Safari 或 Chrome）');
+    return;
+  }
+  rec = new SR();
+  rec.lang = 'zh-TW';
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.onresult = e => {
+    let finalT = '', interim = '';
+    for (let i = 0; i < e.results.length; i++) {
+      const t = e.results[i][0].transcript;
+      if (e.results[i].isFinal) finalT += t; else interim += t;
+    }
+    recMark.note = recBase + finalT + interim;
+    const ta = noteBox(recMark); if (ta) ta.value = recMark.note;
+    if (!interim) save();
+  };
+  rec.onerror = e => {
+    const why = { 'not-allowed': '沒有麥克風權限，請在瀏覽器允許使用麥克風', 'service-not-allowed': '這個瀏覽器不允許語音辨識服務，請改用 Safari 或 Chrome', 'no-speech': '沒有聽到聲音', 'network': '語音辨識需要網路' }[e.error] || ('語音辨識錯誤：' + e.error);
+    showMsg(why + '。也可以點說明欄、用鍵盤上的麥克風講。');
+  };
+  rec.onend = () => { rec = null; setMicUI(false); if (recMark) { save(); recMark = null; } };
+  try { rec.start(); setMicUI(true); showMsg(`🎤 正在聽…講完再按一次「■ 停止聽寫」。（標記 ${marks.indexOf(m) + 1}，${tc(m.a)}）`); }
+  catch (err) { rec = null; showMsg('無法開始語音辨識：' + err.message); }
+}
+$('bmic').onclick = startMic;
+
+function renderMarks() {
+  $('cnt').textContent = marks.length;
+  const box = $('marks');
+  box.innerHTML = '';
+  marks.forEach((m, i) => {
+    const el = document.createElement('div');
+    el.className = 'mk' + (m.type === 'range' ? ' range' : '') + (m.id === activeId ? ' active' : '');
+    el.dataset.id = m.id;
+    const where = m.type === 'range'
+      ? `#${m.a}–#${m.b}　${tc(m.a)} → ${tc(m.b)}（${m.b - m.a + 1} 格）`
+      : `#${m.a}　${tc(m.a)}`;
+    el.innerHTML = `<div class="hd"><b>${i + 1}</b><span>${where}</span>${hasDraw(m) ? '<span class="tag" style="flex:0">🖍 有圈選</span>' : ''}
+      <button data-go>跳到</button><button data-del>刪除</button></div>
+      <textarea placeholder="這裡要怎麼改？（例：尾音被切掉，往後多留 6 格）"></textarea>`;
+    const ta = el.querySelector('textarea');
+    ta.value = m.note;
+    ta.oninput = () => { m.note = ta.value; save(); };
+    el.querySelector('[data-go]').onclick = () => seekFrame(m.a);
+    el.querySelector('[data-del]').onclick = () => { if (confirm('刪除這個標記？')) { marks = marks.filter(x => x !== m); save(); renderMarks(); render(); } };
+    box.appendChild(el);
+  });
+}
+
+$('bclr').onclick = () => { if (marks.length && confirm('清除全部標記？無法復原。')) { marks = []; pendingIn = null; save(); renderMarks(); render(); } };
+
+// ---------- 存檔（存在這台裝置的瀏覽器裡） ----------
+const key = () => 'marks:' + videoName;
+function save() { invalidatePdf();
+ if (videoName) localStorage.setItem(key(), JSON.stringify({ fps: $('fps').value, marks })); }
+function load() {
+  const d = JSON.parse(localStorage.getItem(key()) || 'null');
+  marks = d ? d.marks : [];
+  if (d && d.fps) { $('fps').value = d.fps; setFps(d.fps); }
+  pendingIn = null;
+  renderMarks(); render();
+}
+
+// ---------- 匯出 ----------
+function buildExport() {
+  const lines = [];
+  lines.push(`# 剪輯標記：${videoName}`);
+  lines.push('');
+  lines.push(`- 格率：${$('fps').selectedOptions[0].text}（${fpsN}/${fpsD}）`);
+  lines.push(`- 總格數：${total}`);
+  lines.push(`- 匯出時間：${new Date().toLocaleString('zh-TW')}`);
+  lines.push(`- 格數從 0 開始算，時間碼為非丟格（以預覽影片時間軸為準）`);
+  lines.push('');
+  marks.forEach((m, i) => {
+    if (m.type === 'range') lines.push(`## ${i + 1}. 區段 #${m.a}–#${m.b}（${tc(m.a)} → ${tc(m.b)}，${m.b - m.a + 1} 格）`);
+    else lines.push(`## ${i + 1}. 點 #${m.a}（${tc(m.a)}）`);
+    if (hasDraw(m)) lines.push(`（畫面上有圈選：${regionText(m)}）`);
+    lines.push(m.note.trim() || '（沒有說明）');
+    lines.push('');
+  });
+  const json = { video: videoName, fps: `${fpsN}/${fpsD}`, totalFrames: total, marks: marks.map(m => ({ type: m.type, start: m.a, end: m.type === 'range' ? m.b : m.a, startTC: tc(m.a), endTC: tc(m.type === 'range' ? m.b : m.a), note: m.note, drawing: hasDraw(m) ? { region: regionText(m), bbox: bbox(m), strokes: m.draw } : undefined })) };
+  lines.push('<!-- 機器讀取用');
+  lines.push(JSON.stringify(json, null, 2));
+  lines.push('-->');
+  return lines.join('\n');
+}
+$('bexp').onclick = async () => {
+  if (!marks.length) { alert('還沒有標記'); return; }
+  const name = (videoName.replace(/\.[^.]+$/, '') || '標記') + '_標記.md';
+  const file = new File([buildExport()], name, { type: 'text/markdown' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file); a.download = name; a.click();
+};
+
+// ---------- 複製文字（貼到 LINE 用） ----------
+function buildPlainText() {
+  const L = [];
+  L.push(`【修改意見】${videoName.replace(/\.[^.]+$/, '')}`);
+  L.push(`共 ${marks.length} 處（格率 ${$('fps').selectedOptions[0].text}）`);
+  L.push('');
+  marks.forEach((m, i) => {
+    const where = m.type === 'range'
+      ? `${tc(m.a)} → ${tc(m.b)}（#${m.a}–#${m.b}）`
+      : `${tc(m.a)}（#${m.a}）`;
+    L.push(`${i + 1}. ${where}`);
+    if (hasDraw(m)) L.push(`   🖍 有在畫面上圈選（${regionText(m).split('（')[0]}，詳見 PDF）`);
+    L.push(`   ${(m.note.trim() || '（沒有說明）').replace(/\n+/g, '\n   ')}`);
+  });
+  return L.join('\n');
+}
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); return true; } catch (_) {}
+  // 備用做法：舊瀏覽器或非 https
+  const ta = document.createElement('textarea');
+  ta.value = t; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, t.length);
+  let ok = false; try { ok = document.execCommand('copy'); } catch (_) {}
+  ta.remove(); return ok;
+}
+function showMsg(t) { const el = $('exportmsg'); el.hidden = !t; el.textContent = t || ''; }
+$('bcopy').onclick = async () => {
+  if (!marks.length) { alert('還沒有標記'); return; }
+  const ok = await copyText(buildPlainText());
+  showMsg(ok ? `已複製 ${marks.length} 處修改。打開 LINE，在對話框長按 →「貼上」就可以送出。` : '複製失敗，請改用「分享 PDF」。');
+};
+
+// ---------- 分享 PDF（每一處附截圖） ----------
+// iPhone／iPad 的 Safari 規定「分享」必須是按下按鈕的當下觸發，
+// 所以分兩步：第一次按 → 製作 PDF；做好後按鈕變成「PDF 好了，按這裡分享」→ 再按一次送出。
+let readyPdf = null;
+function invalidatePdf() { if (readyPdf) { readyPdf = null; $('bpdf').textContent = '分享 PDF'; $('bpdf').classList.remove('on'); } }
+
+function seekAndWait(n) {
+  return new Promise(res => {
+    const done = () => { v.removeEventListener('seeked', done); requestAnimationFrame(() => res()); };
+    v.addEventListener('seeked', done);
+    v.currentTime = frameToTime(n);
+  });
+}
+async function grabFrame(n, maxW, maxH, strokes) {
+  await seekAndWait(n);
+  const r = Math.min(maxW / v.videoWidth, maxH / v.videoHeight);
+  const c = document.createElement('canvas');
+  c.width = Math.round(v.videoWidth * r); c.height = Math.round(v.videoHeight * r);
+  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  if (strokes && strokes.length) paintStrokes(c.getContext('2d'), strokes, c.width, c.height);
+  return c;
+}
+// 中文逐字換行
+function wrapLines(g, text, maxW) {
+  const out = [];
+  for (const para of text.split('\n')) {
+    let line = '';
+    for (const ch of para) {
+      if (g.measureText(line + ch).width > maxW && line) { out.push(line); line = ch; } else line += ch;
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+async function buildPdf() {
+  // A4 直式，每頁先畫在 1240×1754 的畫布上（約 150dpi），再包成 PDF
+  const PW = 1240, PH = 1754, M = 80;
+  const pages = [];
+  let pg, g, y;
+  const font = (px, w = 400) => `${w} ${px}px -apple-system, "PingFang TC", "Noto Sans TC", sans-serif`;
+  const newPage = () => {
+    pg = document.createElement('canvas'); pg.width = PW; pg.height = PH;
+    g = pg.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, PW, PH);
+    g.textBaseline = 'top'; y = M; pages.push(pg);
+  };
+  newPage();
+  // 頁首
+  g.fillStyle = '#111'; g.font = font(44, 700);
+  for (const l of wrapLines(g, `修改意見：${videoName.replace(/\.[^.]+$/, '')}`, PW - 2 * M)) { g.fillText(l, M, y); y += 58; }
+  g.font = font(26); g.fillStyle = '#555';
+  g.fillText(`共 ${marks.length} 處　格率 ${$('fps').selectedOptions[0].text}　${new Date().toLocaleString('zh-TW')}`, M, y + 6);
+  y += 60;
+  g.fillStyle = '#ddd'; g.fillRect(M, y, PW - 2 * M, 2); y += 30;
+
+  const wasTime = v.currentTime;
+  const portrait = v.videoHeight > v.videoWidth;
+  const imgMaxH = portrait ? 520 : 330, imgMaxW = portrait ? 300 : 560;
+  for (let i = 0; i < marks.length; i++) {
+    const m = marks[i];
+    showMsg(`正在製作 PDF… ${i + 1} / ${marks.length}`);
+    const shots = [await grabFrame(m.a, imgMaxW, imgMaxH, m.draw)];
+    if (m.type === 'range') shots.push(await grabFrame(m.b, imgMaxW, imgMaxH));
+    const imgH = Math.max(...shots.map(c => c.height));
+    const textX = M + shots.reduce((w, c) => w + c.width + 20, 0) + 10;
+    const textW = PW - M - textX;
+    g.font = font(28);
+    const noteLines = wrapLines(g, (hasDraw(m) ? '🖍 見截圖上的紅圈\n' : '') + (m.note.trim() || '（沒有說明）'), textW);
+    const blockH = Math.max(imgH + 40, 50 + 44 + noteLines.length * 40) + 40;
+    if (y + blockH > PH - M) newPage();
+    // 截圖
+    let x = M;
+    shots.forEach((c, k) => {
+      g.drawImage(c, x, y);
+      g.strokeStyle = '#ccc'; g.lineWidth = 2; g.strokeRect(x, y, c.width, c.height);
+      if (shots.length > 1) { g.font = font(22, 700); g.fillStyle = k ? '#d70015' : '#248a3d'; g.fillText(k ? '出點' : '入點', x, y + c.height + 8); }
+      x += c.width + 20;
+    });
+    // 文字
+    let ty = y;
+    g.font = font(34, 700); g.fillStyle = '#111';
+    g.fillText(`${i + 1}.`, textX, ty);
+    g.font = font(28, 600); g.fillStyle = m.type === 'range' ? '#d70015' : '#0a64d6';
+    const where = m.type === 'range' ? `${tc(m.a)} → ${tc(m.b)}` : tc(m.a);
+    g.fillText(where, textX + 60, ty + 4); ty += 50;
+    g.font = font(22); g.fillStyle = '#888';
+    g.fillText(m.type === 'range' ? `第 ${m.a}–${m.b} 格（${m.b - m.a + 1} 格）` : `第 ${m.a} 格`, textX, ty); ty += 44;
+    g.font = font(28); g.fillStyle = '#111';
+    for (const l of noteLines) { g.fillText(l, textX, ty); ty += 40; }
+    y += blockH;
+    g.fillStyle = '#eee'; g.fillRect(M, y - 20, PW - 2 * M, 2);
+  }
+  // 頁碼
+  pages.forEach((c, k) => { const gg = c.getContext('2d'); gg.font = font(22); gg.fillStyle = '#999'; gg.textBaseline = 'alphabetic'; gg.fillText(`${k + 1} / ${pages.length}`, PW / 2 - 30, PH - 40); });
+  // 回到原本的位置
+  v.currentTime = wasTime;
+  const jpegs = [];
+  for (const c of pages) jpegs.push(new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85))).arrayBuffer()));
+  return makePdf(jpegs, PW, PH);
+}
+
+// 最小的 PDF 產生器：每頁一張 JPEG 滿版（A4）
+function makePdf(jpegs, iw, ih) {
+  const enc = new TextEncoder();
+  const parts = [], offsets = [];
+  let len = 0;
+  const push = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
+  const W = 595.28, H = 841.89;
+  const n = jpegs.length;
+  // 物件編號：1 目錄、2 頁面樹；每頁 3 個物件（頁、內容、圖）
+  const pageId = k => 3 + k * 3, contId = k => 4 + k * 3, imgId = k => 5 + k * 3;
+  const obj = (id, body) => { offsets[id] = len; push(`${id} 0 obj\n`); body(); push('\nendobj\n'); };
+  push('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  obj(1, () => push('<< /Type /Catalog /Pages 2 0 R >>'));
+  obj(2, () => push(`<< /Type /Pages /Count ${n} /Kids [${jpegs.map((_, k) => `${pageId(k)} 0 R`).join(' ')}] >>`));
+  jpegs.forEach((jp, k) => {
+    obj(pageId(k), () => push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /XObject << /Im0 ${imgId(k)} 0 R >> >> /Contents ${contId(k)} 0 R >>`));
+    const cs = `q ${W} 0 0 ${H} 0 0 cm /Im0 Do Q`;
+    obj(contId(k), () => push(`<< /Length ${cs.length} >>\nstream\n${cs}\nendstream`));
+    obj(imgId(k), () => { push(`<< /Type /XObject /Subtype /Image /Width ${iw} /Height ${ih} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jp.length} >>\nstream\n`); push(jp); push('\nendstream'); });
+  });
+  const total = 3 + n * 3;
+  const xref = len;
+  push(`xref\n0 ${total}\n0000000000 65535 f \n`);
+  for (let id = 1; id < total; id++) push(String(offsets[id]).padStart(10, '0') + ' 00000 n \n');
+  push(`trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
+  return new Blob(parts, { type: 'application/pdf' });
+}
+
+$('bpdf').onclick = async () => {
+  if (!marks.length) { alert('還沒有標記'); return; }
+  if (readyPdf) {  // 第二步：分享
+    const file = readyPdf;
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: file.name }); invalidatePdf(); showMsg(''); return; }
+      catch (e) { if (e.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click();
+    showMsg('這個瀏覽器不能直接分享，已經下載 PDF。'); invalidatePdf();
+    return;
+  }
+  // 第一步：製作
+  v.pause();
+  $('bpdf').disabled = true;
+  try {
+    const blob = await buildPdf();
+    const name = (videoName.replace(/\.[^.]+$/, '') || '修改意見') + '_修改意見.pdf';
+    readyPdf = new File([blob], name, { type: 'application/pdf' });
+    $('bpdf').textContent = 'PDF 好了，按這裡分享'; $('bpdf').classList.add('on');
+    showMsg(`PDF 做好了（${marks.length} 處，${(blob.size / 1024 / 1024).toFixed(1)} MB）。按「PDF 好了，按這裡分享」，選 LINE 傳出去。`);
+  } catch (e) {
+    console.error(e); showMsg('製作 PDF 失敗：' + e.message);
+  } finally { $('bpdf').disabled = false; }
+};
+
+// ---------- 鍵盤 ----------
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'TEXTAREA') {
+    if (e.key === 'Escape') { e.preventDefault(); e.target.blur(); }
+    return;
+  }
+  if (e.target.tagName === 'SELECT') return;
+  const k = e.key;
+  if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'Z')) { e.preventDefault(); undoStroke(); return; }
+  if (k === 'Enter' && activeId) {
+    e.preventDefault(); v.pause();
+    const ta = document.querySelector(`.mk[data-id="${activeId}"] textarea`);
+    if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+    return;
+  }
+  if (k === ' ') { e.preventDefault(); togglePlay(); }
+  else if (k === 'ArrowLeft') { e.preventDefault(); seekFrame(cur - (e.shiftKey ? sec() : 1)); }
+  else if (k === 'ArrowRight') { e.preventDefault(); seekFrame(cur + (e.shiftKey ? sec() : 1)); }
+  else if (k === 'm' || k === 'M') addPoint();
+  else if (k === 'i' || k === 'I') setIn();
+  else if (k === 'o' || k === 'O') setOut();
+  else if (k === 'v' || k === 'V') startMic();
+  else if (k === '=' || k === '+') setSpan(span / 1.6);
+  else if (k === '-' || k === '_') setSpan(span * 1.6);
+  else if (k === '\\') $('zfit').click();
+  else if (k === 's' || k === 'S') toggleSnap();
+});
+
+render();
+</script>
+</body>
+</html>
