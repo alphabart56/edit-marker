@@ -28,7 +28,7 @@
   #hud { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); pointer-events:none; font-size:40px; font-weight:700;
          background:rgba(0,0,0,.55); padding:10px 26px; border-radius:18px; opacity:0; transition:opacity .35s; }
   #hud.show { opacity:1; transition:none; }
-  #zones { position:absolute; inset:0; display:grid; grid-template-columns:35% 30% 35%; pointer-events:none; opacity:0; transition:opacity .6s; }
+  #zones { position:absolute; inset:0; display:grid; grid-template-columns:25% 50% 25%; pointer-events:none; opacity:0; transition:opacity .6s; }
   #zones.show { opacity:1; }
   #zones div { display:flex; align-items:center; justify-content:center; font-size:20px; background:rgba(255,255,255,.08); border:1px dashed rgba(255,255,255,.35); }
 
@@ -53,7 +53,8 @@
   /* ---- 標記小視窗 ---- */
   #sheet { position:absolute; top:calc(12px + env(safe-area-inset-top)); right:calc(12px + env(safe-area-inset-right)); width:min(400px, calc(100% - 24px));
            background:rgba(28,28,30,.97); border:1px solid var(--line); border-radius:16px; padding:12px; display:grid; gap:10px; box-shadow:0 10px 40px rgba(0,0,0,.6); z-index:20; }
-  #sheet .hd { display:flex; align-items:center; gap:10px; }
+  #sheet .hd { display:flex; align-items:center; gap:10px; cursor:move; touch-action:none; }
+  #sheet .hd .grip { color:var(--dim); font-style:normal; font-size:18px; }
   #sheet .hd b { font-size:17px; }
   #sheet .hd span { flex:1; color:var(--dim); font-family:Menlo, monospace; font-size:13px; }
   #sheet .hd button { min-width:44px; padding:6px; font-size:18px; }
@@ -73,6 +74,11 @@
   #menu hr { border:0; border-top:1px solid var(--line); margin:2px 6px; }
   #menu .info { color:var(--dim); font-size:12.5px; padding:4px 10px; line-height:1.5; }
   #menu select { margin:0 10px 6px; }
+  #penRow { display:flex; gap:6px; padding:2px 10px; align-items:center; }
+  #penRow span { color:var(--dim); margin-right:4px; }
+  #penRow button { flex:1; text-align:center; border:1px solid var(--line); background:#2c2c2e; min-height:40px; }
+  #penRow button.on { background:var(--acc); color:#000; font-weight:700; border-color:var(--acc); }
+  #bmark.range { background:var(--in); color:#000; }
 
   /* ---- 提示訊息 ---- */
   #toast { position:absolute; left:50%; top:calc(14px + env(safe-area-inset-top)); transform:translateX(-50%); max-width:min(560px, calc(100% - 24px));
@@ -108,7 +114,7 @@
 
   <!-- 標記小視窗 -->
   <div id="sheet" hidden>
-    <div class="hd"><b id="shTitle">標記</b><span id="shTime"></span><button id="shClose" title="關閉（Esc）">✕</button></div>
+    <div class="hd" id="shHd"><i class="grip">⠿</i><b id="shTitle">標記</b><span id="shTime"></span><button id="shClose" title="關閉（Esc）">✕</button></div>
     <textarea id="shNote" placeholder="這裡要怎麼改？可以打字，或按下面的 🎤 用講的"></textarea>
     <div class="ft"><button id="shMic">🎤 語音輸入</button><button id="shDel">刪除標記</button></div>
   </div>
@@ -116,6 +122,8 @@
   <!-- ⋯ 選單 -->
   <div id="menu" hidden>
     <button id="mOpen">📂 開啟影片</button>
+    <hr>
+    <div id="penRow"><span>筆畫</span><button data-w="3">粗</button><button data-w="2">中</button><button data-w="1">細</button></div>
     <hr>
     <button id="bcopy">📋 複製文字（貼到 LINE）</button>
     <button id="bpdf">📄 分享 PDF（附截圖）</button>
@@ -133,7 +141,7 @@
       <option value="60000/1001">59.94</option>
       <option value="60/1">60</option>
     </select>
-    <div class="info">點畫面左邊倒轉、中間暫停、右邊播放；同一邊再點一次加速，最快 3 倍。直接在畫面上畫圈，會自動標記那一格。點時間軸上的記號可以打開那個標記。時間軸可以兩指捏合放大。<br>電腦鍵盤：空白鍵播放／暫停、J／K／L 倒轉／暫停／播放、← → 逐格、M 標記、I／O 入點／出點、V 語音、Ctrl+Z 復原一筆、Esc 關閉視窗。</div>
+    <div class="info">畫面左邊四分之一倒轉、右邊四分之一播放：點一下 1 倍、快點兩下 2 倍、三下 3 倍；播放中點哪裡都會先暫停。直接在畫面上畫圈或寫字，會自動標記那一格。按住「標記」半秒開始一個區段，到結尾再點一下「結束區段」。點時間軸上的記號打開那個標記，點空白處關掉。小視窗按住上面那條可以拖動。時間軸可以兩指捏合放大。<br>電腦鍵盤：空白鍵播放／暫停、J／K／L 倒轉／暫停／播放、← → 逐格、M 標記、I／O 入點／出點、V 語音、Ctrl+Z 復原一筆、Esc 關閉視窗。</div>
   </div>
 
   <div id="toast" hidden></div>
@@ -390,9 +398,10 @@ function render() {
   setText('tnow', clock(cur));
   setText('tall', total ? clock(total - 1) : '0:00');
   setText('spd', mode === 'fwd' && speed > 1 ? `▶▶${speed}×` : mode === 'rev' ? (speed > 1 ? `◀◀${speed}×` : '◀') : '');
-  const m = markAt(cur);
-  setText('bmark', m ? `✎ 標記 ${marks.indexOf(m) + 1}` : '標記');
-  $('bmark').classList.toggle('edit', !!m);
+  const m = markAt(cur), ranging = pendingIn != null;
+  setText('bmark', ranging ? '結束區段' : m ? `✎ 標記 ${marks.indexOf(m) + 1}` : '標記');
+  $('bmark').classList.toggle('edit', !ranging && !!m);
+  $('bmark').classList.toggle('range', ranging);
   drawTimeline();
   drawOverlay();
 }
@@ -561,6 +570,7 @@ const ptrUp = e => {
   if (e.type === 'pointerup' && tlTap && !tlTap.moved && !pinch) {
     const m = tlTap.mark;
     if (m) { seekFrame(m.a); openSheet(m); }
+    else if (!$('sheet').hidden) closeSheet();
   }
   tlTap = null;
   if (ptrs.size === 0) pinch = null;
@@ -584,15 +594,20 @@ tl.addEventListener('wheel', e => {
 // 圈選存成 0～1 的相對座標，跟影片解析度無關。停在哪一格畫，就標記哪一格。
 const dc = $('draw'), dctx = dc.getContext('2d');
 const hasDraw = m => !!(m.draw && m.draw.length);
-function strokeWidth(W) { return Math.max(3, W * 0.008); }
+const 粗細 = { 3: 1, 2: 0.5, 1: 0.28 };   // 粗＝原本的；中、細適合寫字
+const strokePts = st => Array.isArray(st) ? st : st.p;            // 舊資料的筆畫是純座標陣列，一律當「粗」
+const strokeK = st => Array.isArray(st) ? 1 : (粗細[st.w] || 1);
+function strokeWidth(W, k = 1) { return Math.max(k < 1 ? 1 : 3, W * 0.008 * k); }
 function paintStrokes(g, strokes, W, H) {
   g.save();
   g.lineCap = 'round'; g.lineJoin = 'round';
   for (const pass of [{ c: 'rgba(255,255,255,.9)', w: 2.4 }, { c: '#ff2d2d', w: 1 }]) {   // 白邊＋紅線，什麼背景都看得清楚
-    g.strokeStyle = pass.c; g.lineWidth = strokeWidth(W) * pass.w;
+    g.strokeStyle = pass.c;
     for (const st of strokes) {
-      if (!st.length) continue;
-      const P = st.map(([x, y]) => [x * W, y * H]);
+      const pts = strokePts(st);
+      if (!pts.length) continue;
+      g.lineWidth = strokeWidth(W, strokeK(st)) * pass.w;
+      const P = pts.map(([x, y]) => [x * W, y * H]);
       g.beginPath(); g.moveTo(P[0][0], P[0][1]);
       if (P.length === 1) g.lineTo(P[0][0] + 0.1, P[0][1]);
       else if (P.length === 2) g.lineTo(P[1][0], P[1][1]);
@@ -662,7 +677,7 @@ stage.addEventListener('pointermove', e => {
     let m = marks.find(x => x.type === 'point' && x.a === cur);
     if (!m) { m = { id: uid(), type: 'point', a: cur, note: '' }; marks.push(m); marks.sort((x, y) => x.a - y.a); }
     m.draw = m.draw || [];
-    m.draw.push(g.stroke);
+    m.draw.push({ w: penW, p: g.stroke });
     g.mark = m;
   }
   if (g.mark) queueOverlay();
@@ -678,10 +693,24 @@ function endGesture(e) {
   if (!$('sheet').hidden) { closeSheet(); return; }
   if (!$('menu').hidden) { closeMenu(); return; }
   const r = stage.getBoundingClientRect(), rx = (e.clientX - r.left) / r.width;
-  if (rx < 0.35) playRev(mode === 'rev' ? Math.min(3, speed + 1) : 1);
-  else if (rx > 0.65) playFwd(mode === 'fwd' ? Math.min(3, speed + 1) : 1);
-  else pausePlayback();
+  const zone = rx < 0.25 ? 'L' : rx > 0.75 ? 'R' : 'C';
+  tapOnStage(zone);
 }
+// 播放中（不管正轉、倒轉、幾倍速）點哪裡都是先暫停。
+// 停著的時候：點左／右邊，等 0.3 秒看你點了幾下，1 下＝1 倍、2 下＝2 倍、3 下＝3 倍。
+let taps = null;
+function tapOnStage(zone) {
+  if (mode !== 'pause') { cancelTaps(); pausePlayback(); return; }
+  if (zone === 'C') { cancelTaps(); pausePlayback(); return; }
+  if (taps && taps.zone === zone) taps.n++;
+  else { cancelTaps(); taps = { zone, n: 1 }; }
+  const n = Math.min(3, taps.n);
+  hud(zone === 'R' ? (n === 1 ? '▶' : `▶▶ ${n}×`) : (n === 1 ? '◀' : `◀◀ ${n}×`));
+  clearTimeout(taps.timer);
+  const go = () => { const t = taps; taps = null; if (!t || mode !== 'pause') return; t.zone === 'R' ? playFwd(Math.min(3, t.n)) : playRev(Math.min(3, t.n)); };
+  if (n >= 3) go(); else taps.timer = setTimeout(go, 300);
+}
+function cancelTaps() { if (taps) clearTimeout(taps.timer); taps = null; }
 stage.addEventListener('pointerup', endGesture);
 stage.addEventListener('pointercancel', endGesture);
 // 擋掉 iPad 的雙擊放大、捲動，以及 Apple Pencil「隨手寫」的攔截
@@ -696,7 +725,7 @@ $('dclear').onclick = () => {
 };
 function bbox(m) {
   let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
-  for (const st of m.draw) for (const [x, y] of st) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  for (const st of m.draw) for (const [x, y] of strokePts(st)) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
   return { x0, y0, x1, y1 };
 }
 function regionText(m) {
@@ -717,8 +746,26 @@ function markHere() {
   if (!m) { m = { id: uid(), type: 'point', a: cur, note: '' }; marks.push(m); marks.sort((x, y) => x.a - y.a); save(); render(); }
   return m;
 }
-$('bmark').onclick = () => { const m = markHere(); if (m) openSheet(m); };
-function setIn() { if (!v.src) return; pausePlayback(false); pendingIn = cur; showMsg('已設入點，到結尾按 O 設出點', 2500); render(); }
+let holdTimer = null, held = false;
+$('bmark').addEventListener('pointerdown', () => {
+  if (!v.src) return;
+  held = false;
+  if (mode !== 'pause') { cancelTaps(); pausePlayback(false); }   // 按下去那一刻就停住，記的就是這一格
+  clearTimeout(holdTimer);
+  holdTimer = setTimeout(() => {
+    held = true;
+    if (pendingIn != null) { pendingIn = null; showMsg('已取消區段', 1500); render(); return; }   // 區段進行中再長按＝取消
+    setIn();
+  }, 500);
+});
+for (const t of ['pointerup', 'pointercancel', 'pointerleave']) $('bmark').addEventListener(t, () => clearTimeout(holdTimer));
+$('bmark').addEventListener('contextmenu', e => e.preventDefault());
+$('bmark').onclick = () => {
+  if (held) { held = false; return; }
+  if (pendingIn != null) { setOut(); return; }
+  const m = markHere(); if (m) openSheet(m);
+};
+function setIn() { if (!v.src) return; pausePlayback(false); pendingIn = cur; showMsg('區段開始。播到結尾停下來，再點一下「結束區段」（再長按一次是取消）', 4000); render(); }
 function setOut() {
   if (!v.src) return; pausePlayback(false);
   if (pendingIn == null) { setIn(); return; }
@@ -736,6 +783,7 @@ function openSheet(m) {
   sheetMark = m;
   refreshSheet();
   $('sheet').hidden = false;
+  placeSheet();
   if (matchMedia('(pointer:fine)').matches) $('shNote').focus();   // 電腦上直接可以打字；iPad 不自動跳鍵盤
 }
 function refreshSheet() {
@@ -752,6 +800,30 @@ function closeSheet() {
   render();
 }
 $('shClose').onclick = closeSheet;
+// 按住視窗最上面那一條可以拖到別的地方，位置會記住（下次打開還在那裡）
+let sheetPos = JSON.parse(localStorage.getItem('sheetPos') || 'null');
+function placeSheet() {
+  const s = $('sheet');
+  if (!sheetPos || s.hidden) return;
+  const app = $('app').getBoundingClientRect();
+  const x = Math.min(Math.max(0, sheetPos.x), app.width - s.offsetWidth), y = Math.min(Math.max(0, sheetPos.y), app.height - s.offsetHeight);
+  s.style.left = x + 'px'; s.style.top = y + 'px'; s.style.right = 'auto';
+}
+addEventListener('resize', placeSheet);
+$('shHd').addEventListener('pointerdown', e => {
+  if (e.target.closest('button')) return;
+  e.preventDefault();
+  const hd = $('shHd'), r = $('sheet').getBoundingClientRect(), app = $('app').getBoundingClientRect();
+  const ox = e.clientX - r.left, oy = e.clientY - r.top, id = e.pointerId;
+  try { hd.setPointerCapture(id); } catch (_) {}
+  const move = ev => { if (ev.pointerId !== id) return; sheetPos = { x: ev.clientX - app.left - ox, y: ev.clientY - app.top - oy }; placeSheet(); };
+  const up = ev => {
+    if (ev.pointerId !== id) return;
+    hd.removeEventListener('pointermove', move); hd.removeEventListener('pointerup', up); hd.removeEventListener('pointercancel', up);
+    if (sheetPos) localStorage.setItem('sheetPos', JSON.stringify(sheetPos));
+  };
+  hd.addEventListener('pointermove', move); hd.addEventListener('pointerup', up); hd.addEventListener('pointercancel', up);
+});
 $('shNote').oninput = () => { if (sheetMark) { sheetMark.note = $('shNote').value; save(); } };
 $('shDel').onclick = () => {
   if (!sheetMark || !confirm('刪除這個標記？（說明和圈選都會一起刪掉）')) return;
@@ -797,6 +869,13 @@ function updateMenuInfo() {
     : '還沒開影片';
 }
 function closeMenu() { $('menu').hidden = true; }
+let penW = +(localStorage.getItem('penW') || 3);
+function setPen(w) {
+  penW = w; localStorage.setItem('penW', w);
+  document.querySelectorAll('#penRow button').forEach(b => b.classList.toggle('on', +b.dataset.w === w));
+}
+document.querySelectorAll('#penRow button').forEach(b => b.onclick = () => setPen(+b.dataset.w));
+setPen(penW);
 $('bmenu').onclick = () => {
   if ($('menu').hidden) { updateMenuInfo(); $('menu').hidden = false; if (!$('sheet').hidden) closeSheet(); }
   else closeMenu();
@@ -929,7 +1008,8 @@ async function buildPdf() {
   for (let i = 0; i < marks.length; i++) {
     const m = marks[i];
     showMsg(`正在製作 PDF… ${i + 1} / ${marks.length}`, 0);
-    const shots = [await grabFrame(m.a, imgMaxW, imgMaxH, m.draw)];
+    const big = hasDraw(m) && m.type === 'point';
+    const shots = [await grabFrame(m.a, big ? (portrait ? 430 : 720) : imgMaxW, big ? (portrait ? 760 : 410) : imgMaxH, m.draw)];
     if (m.type === 'range') shots.push(await grabFrame(m.b, imgMaxW, imgMaxH));
     const imgH = Math.max(...shots.map(c => c.height));
     const textX = M + shots.reduce((w, c) => w + c.width + 20, 0) + 10, textW = PW - M - textX;
