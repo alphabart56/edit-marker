@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="剪輯標記">
 <title>剪輯標記工具</title>
 <style>
-  :root { --bg:#000; --panel:#1c1c1e; --line:#3a3a3c; --fg:#eee; --dim:#8e8e93; --acc:#ffd60a; --in:#30d158; --out:#ff453a; --pt:#0a84ff; --bar:64px; }
+  :root { --bg:#000; --panel:#1c1c1e; --line:#3a3a3c; --fg:#eee; --dim:#8e8e93; --acc:#ffd60a; --in:#30d158; --out:#ff453a; --pt:#0a84ff; --bar:84px; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   [hidden] { display:none !important; }
   html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:15px/1.4 -apple-system, "PingFang TC", sans-serif; overflow:hidden; }
@@ -28,17 +28,20 @@
   #hud { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); pointer-events:none; font-size:40px; font-weight:700;
          background:rgba(0,0,0,.55); padding:10px 26px; border-radius:18px; opacity:0; transition:opacity .35s; }
   #hud.show { opacity:1; transition:none; }
-  #zones { position:absolute; inset:0; display:grid; grid-template-columns:25% 50% 25%; pointer-events:none; opacity:0; transition:opacity .6s; }
+  #zones { position:absolute; inset:0; display:grid; grid-template-columns:20% 80%; pointer-events:none; opacity:0; transition:opacity .6s; }
   #zones.show { opacity:1; }
+  #zones.pen { grid-template-columns:20% 60% 20%; }
+  #zones .mid { display:none; }
+  #zones.pen .mid { display:flex; background:transparent; }
   #zones div { display:flex; align-items:center; justify-content:center; font-size:20px; background:rgba(255,255,255,.08); border:1px dashed rgba(255,255,255,.35); }
 
   /* ---- 最下面一條：時間、時間軸、標記鈕 ---- */
   #bar { height:calc(var(--bar) + env(safe-area-inset-bottom)); padding:8px 12px calc(8px + env(safe-area-inset-bottom)); display:flex; gap:10px; align-items:center; background:#0d0d0e; border-top:1px solid #222; }
   #time { font-variant-numeric:tabular-nums; font-family:Menlo, monospace; font-size:14px; color:#ccc; white-space:nowrap; min-width:7.5em; }
   #time .spd { color:var(--acc); margin-right:6px; }
-  #tlwrap { flex:1; min-width:0; display:flex; flex-direction:column; gap:3px; }
-  #timeline { width:100%; height:40px; display:block; border-radius:8px; background:#1a1a1c; touch-action:none; cursor:pointer; }
-  #overview { width:100%; height:6px; display:block; border-radius:3px; background:#1a1a1c; touch-action:none; }
+  #tlwrap { flex:1; min-width:0; height:100%; display:flex; flex-direction:column; gap:4px; justify-content:center; }
+  #timeline { width:100%; flex:1; min-height:0; max-height:56px; display:block; border-radius:8px; background:#1a1a1c; touch-action:none; cursor:pointer; }
+  #overview { width:100%; height:32px; flex:none; display:block; border-radius:6px; cursor:grab; background:#1a1a1c; touch-action:none; }
   .gone { visibility:hidden; pointer-events:none; }   /* 位置先留著，時間軸才不會忽長忽短 */
   /* 下排每個元件都固定寬度：文字變了，時間軸也不會跟著伸縮（不然點記號會點偏） */
   #time { width:10.5em; min-width:0; overflow:hidden; flex:none; }
@@ -46,6 +49,9 @@
   #dclear { width:6.5em; flex:none; padding:0; }
   #bmark { width:7.5em; flex:none; padding:0; white-space:nowrap; overflow:hidden; }
   #bmenu { width:48px; flex:none; }
+  #bpen { width:52px; flex:none; padding:0; font-size:20px; }
+  #bpen.on { background:#ff453a; border-color:#ff453a; }
+  #stage.pen { cursor:crosshair; }
   #bmark { background:var(--acc); color:#000; border:0; font-weight:700; padding:8px 18px; }
   #bmark.edit { background:#0a84ff; color:#fff; }
   #bmenu { font-size:22px; padding:4px 12px; line-height:1; }
@@ -96,7 +102,7 @@
       <video id="v" playsinline webkit-playsinline preload="auto"></video>
       <canvas id="draw"></canvas>
     </div>
-    <div id="zones"><div>◀ 倒轉</div><div>❚❚ 暫停</div><div>播放 ▶</div></div>
+    <div id="zones"><div>◀ 倒轉</div><div class="mid">✏️ 畫圖區</div><div id="zoneR">播放／暫停 ▶</div></div>
     <div id="hud"></div>
   </div>
 
@@ -108,6 +114,7 @@
     </div>
     <button id="dundo" class="gone" title="復原這一格的上一筆圈選（Ctrl+Z）">↶</button>
     <button id="dclear" class="gone" title="清除這一格的圈選">清除圈選</button>
+    <button id="bpen" title="畫筆：開了才能在畫面上畫（P）">✏️</button>
     <button id="bmark" title="在這一格做標記（M）">標記</button>
     <button id="bmenu" title="選單">⋯</button>
   </div>
@@ -141,7 +148,7 @@
       <option value="60000/1001">59.94</option>
       <option value="60/1">60</option>
     </select>
-    <div class="info">畫面左邊四分之一倒轉、右邊四分之一播放：點一下 1 倍、快點兩下 2 倍、三下 3 倍；播放中點哪裡都會先暫停。直接在畫面上畫圈或寫字，會自動標記那一格。按住「標記」半秒開始一個區段，到結尾再點一下「結束區段」。點時間軸上的記號打開那個標記，點空白處關掉。小視窗按住上面那條可以拖動。時間軸可以兩指捏合放大。<br>電腦鍵盤：空白鍵播放／暫停、J／K／L 倒轉／暫停／播放、← → 逐格、M 標記、I／O 入點／出點、V 語音、Ctrl+Z 復原一筆、Esc 關閉視窗。</div>
+    <div class="info">畫面最左邊 1/5 倒轉，其餘都是播放區（畫筆開著時只剩最右邊 1/5）：點一下 1 倍、快點兩下 2 倍、三下 3 倍；播放中點左右哪裡都會先暫停。兩指在影片上左右拖可以一格一格往前、往後。按 ✏️ 打開畫筆後，在畫面上畫圈或寫字，會自動標記那一格；畫筆沒開時碰到畫面不會畫。按住「標記」半秒開始一個區段，到結尾再點一下「結束區段」。點時間軸上的記號打開那個標記，點空白處關掉。小視窗按住上面那條可以拖動。時間軸可以兩指捏合放大。<br>電腦鍵盤：空白鍵播放／暫停、J／K／L 倒轉／暫停／播放、← → 逐格、M 標記、I／O 入點／出點、V 語音、P 畫筆、Ctrl+Z 復原一筆、Esc 關閉視窗。</div>
   </div>
 
   <div id="toast" hidden></div>
@@ -306,12 +313,12 @@ function layoutVideo() {
 }
 addEventListener('resize', () => { layoutVideo(); render(); });
 
-// 第一次開影片時，提示左中右三個區域
-let zonesShown = false;
-function showZones() {
-  if (zonesShown) return; zonesShown = true;
+// 提示點擊區域：第一次開影片時、開關畫筆時各閃一下
+let zonesShown = false, zonesTimer = null;
+function showZones(force) {
+  if (zonesShown && !force) return; zonesShown = true;
   $('zones').classList.add('show');
-  setTimeout(() => $('zones').classList.remove('show'), 2500);
+  clearTimeout(zonesTimer); zonesTimer = setTimeout(() => $('zones').classList.remove('show'), 2000);
 }
 
 // ---------- 播放控制：倒轉／暫停／播放，1～3 倍 ----------
@@ -495,15 +502,21 @@ function drawTimeline() {
 function drawOverview() {
   const [g, W, H] = sizeCanvas(ov);
   const x = n => n / total * W;
-  for (const m of marks) { g.fillStyle = m.type === 'range' ? 'rgba(255,69,58,.8)' : 標記色.point; g.fillRect(x(m.a), 0, Math.max(2, m.type === 'range' ? x(m.b + 1) - x(m.a) : 2), H); }
-  g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 1;
-  g.strokeRect(x(viewStart) + .5, .5, Math.max(6, x(viewStart + span) - x(viewStart)) - 1, H - 1);
-  g.fillStyle = '#ffd60a'; g.fillRect(x(cur), 0, 2, H);
+  for (const m of marks) { g.fillStyle = m.type === 'range' ? 'rgba(255,69,58,.8)' : 標記色.point; g.fillRect(x(m.a), 6, Math.max(2, m.type === 'range' ? x(m.b + 1) - x(m.a) : 2), H - 12); }
+  // 現在時間軸顯示的範圍：白框（最少 44px 寬，手指才好抓）
+  const w0 = x(viewStart + span) - x(viewStart), bw = Math.max(44, w0), bx = Math.min(W - bw, Math.max(0, x(viewStart) + w0 / 2 - bw / 2));
+  g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(bx, 1, bw, H - 2);
+  g.strokeStyle = '#fff'; g.lineWidth = 2; g.strokeRect(bx + 1, 1, bw - 2, H - 2);
+  g.fillStyle = 'rgba(255,255,255,.8)';   // 中間兩條小把手
+  g.fillRect(bx + bw / 2 - 4, H / 2 - 5, 2, 10); g.fillRect(bx + bw / 2 + 2, H / 2 - 5, 2, 10);
+  g.fillStyle = '#ffd60a'; g.fillRect(x(cur) - 1, 0, 2, H);
 }
 ov.addEventListener('pointerdown', e => {
   if (!total || span >= total) return;
   try { ov.setPointerCapture(e.pointerId); } catch (_) {}
-  const go = ev => { const r = ov.getBoundingClientRect(); viewStart = (ev.clientX - r.left) / r.width * total - span / 2; clampView(); render(); };
+  const r0 = ov.getBoundingClientRect(), f0 = (e.clientX - r0.left) / r0.width * total;
+  const grab = f0 >= viewStart && f0 <= viewStart + span ? f0 - viewStart : span / 2;
+  const go = ev => { const r = ov.getBoundingClientRect(); viewStart = (ev.clientX - r.left) / r.width * total - grab; clampView(); render(); };
   go(e);
   const up = () => { ov.removeEventListener('pointermove', go); ov.removeEventListener('pointerup', up); ov.removeEventListener('pointercancel', up); };
   ov.addEventListener('pointermove', go); ov.addEventListener('pointerup', up); ov.addEventListener('pointercancel', up);
@@ -654,7 +667,12 @@ stage.addEventListener('pointerdown', e => {
   if (!v.src || (e.pointerType === 'mouse' && e.button !== 0)) return;
   e.preventDefault();
   if (e.pointerType === 'pen') penSeen = true;
-  if (gesture) return;                                     // 已經有一隻手指／筆在操作：其他的不理（防手掌）
+  if (two) { if (e.pointerType === 'touch' && two.pts.size < 2) { two.pts.set(e.pointerId, e.clientX); try { stage.setPointerCapture(e.pointerId); } catch (_) {} } return; }
+  if (gesture) {
+    // 第二根手指碰到：變成「兩指拖」。但 Pencil 正在畫的時候，手指（手掌）一律不理
+    if (gesture.type === 'touch' && e.pointerType === 'touch') startTwo(e);
+    return;
+  }
   try { stage.setPointerCapture(e.pointerId); } catch (_) {}
   const rect = dc.getBoundingClientRect();
   const inVideo = e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom;
@@ -663,26 +681,30 @@ stage.addEventListener('pointerdown', e => {
               frameAtDown: mode === 'pause' ? cur : timeToFrame(v.currentTime) };
 });
 stage.addEventListener('pointermove', e => {
+  if (two) { moveTwo(e); return; }
   const g = gesture;
   if (!g || e.pointerId !== g.pointerId) return;
   e.preventDefault();
+  g.lastX = e.clientX;
   const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];   // Pencil 的所有點都拿到，筆跡才順
   for (const ev of (evs.length ? evs : [e])) g.stroke.push(relPos(ev, g.rect));
   if (!g.moved) {
     if (Math.hypot(e.clientX - g.startX, e.clientY - g.startY) < 4) return;
     g.moved = true;
-    if (!g.inVideo || (penSeen && g.type === 'touch')) return;     // 在影片外面拖、或 Pencil 時期的手掌：不畫
+    if (!penOn || !g.inVideo || (penSeen && g.type === 'touch')) return;   // 畫筆沒開、在影片外面拖、或 Pencil 時期的手掌：不畫
     // 開始畫：先停在筆碰下去的那一格
     if (mode !== 'pause') { if (mode === 'rev') stopRev(); mode = 'pause'; v.pause(); seekFrame(g.frameAtDown); }
     let m = marks.find(x => x.type === 'point' && x.a === cur);
-    if (!m) { m = { id: uid(), type: 'point', a: cur, note: '' }; marks.push(m); marks.sort((x, y) => x.a - y.a); }
+    if (!m) { m = { id: uid(), type: 'point', a: cur, note: '' }; marks.push(m); marks.sort((x, y) => x.a - y.a); g.newMark = true; }
     m.draw = m.draw || [];
-    m.draw.push({ w: penW, p: g.stroke });
+    g.strokeObj = { w: penW, p: g.stroke };
+    m.draw.push(g.strokeObj);
     g.mark = m;
   }
   if (g.mark) queueOverlay();
 });
 function endGesture(e) {
+  if (two) { if (two.pts.delete(e.pointerId) && two.pts.size === 0) { two = null; render(); } return; }
   const g = gesture;
   if (!g || e.pointerId !== g.pointerId) return;
   gesture = null;
@@ -692,8 +714,11 @@ function endGesture(e) {
   // 點一下：小視窗開著就先關掉；不然看點在左／中／右
   if (!$('sheet').hidden) { closeSheet(); return; }
   if (!$('menu').hidden) { closeMenu(); return; }
+  // 畫面切五等份：最左 1/5 倒轉。
+  // 畫筆關著：右邊 4/5 都是播放區；畫筆開著：只有最右 1/5 是播放區，中間 3/5 點了不會播放（專心畫）。
   const r = stage.getBoundingClientRect(), rx = (e.clientX - r.left) / r.width;
-  const zone = rx < 0.25 ? 'L' : rx > 0.75 ? 'R' : 'C';
+  const zone = rx < 0.2 ? 'L' : (!penOn || rx > 0.8) ? 'R' : 'C';
+  if (zone === 'C') return;
   tapOnStage(zone);
 }
 // 播放中（不管正轉、倒轉、幾倍速）點哪裡都是先暫停。
@@ -701,7 +726,6 @@ function endGesture(e) {
 let taps = null;
 function tapOnStage(zone) {
   if (mode !== 'pause') { cancelTaps(); pausePlayback(); return; }
-  if (zone === 'C') { cancelTaps(); pausePlayback(); return; }
   if (taps && taps.zone === zone) taps.n++;
   else { cancelTaps(); taps = { zone, n: 1 }; }
   const n = Math.min(3, taps.n);
@@ -710,12 +734,55 @@ function tapOnStage(zone) {
   const go = () => { const t = taps; taps = null; if (!t || mode !== 'pause') return; t.zone === 'R' ? playFwd(Math.min(3, t.n)) : playRev(Math.min(3, t.n)); };
   if (n >= 3) go(); else taps.timer = setTimeout(go, 300);
 }
+// 兩指在影片上左右拖：往右＝往後、往左＝往前，手指移動約 8px 走 1 格。放開就停在那一格。
+const PX_PER_FRAME = 8;
+let two = null;
+function startTwo(e) {
+  const g = gesture;
+  // 第一根手指如果已經開始畫，把那一筆取消（不留筆跡；因為這一筆才多出來的空標記也拿掉）
+  if (g.mark && g.strokeObj) {
+    g.mark.draw = g.mark.draw.filter(x => x !== g.strokeObj);
+    if (g.newMark && !g.mark.draw.length && !g.mark.note.trim()) marks = marks.filter(x => x !== g.mark);
+    save();
+  }
+  gesture = null; cancelTaps();
+  if (mode !== 'pause') pausePlayback(false);
+  try { stage.setPointerCapture(e.pointerId); } catch (_) {}
+  two = { pts: new Map([[g.pointerId, g.lastX ?? g.startX], [e.pointerId, e.clientX]]), from: mode === 'pause' ? cur : timeToFrame(v.currentTime) };
+  two.x0 = avgX(); two.last = two.from;
+  render();
+}
+const avgX = () => { let t = 0; for (const x of two.pts.values()) t += x; return t / two.pts.size; };
+function moveTwo(e) {
+  if (!two.pts.has(e.pointerId)) return;
+  e.preventDefault();
+  two.pts.set(e.pointerId, e.clientX);
+  if (two.pts.size < 2) return;
+  const n = Math.max(0, Math.min(total - 1, two.from + Math.round((avgX() - two.x0) / PX_PER_FRAME)));
+  if (n === two.last) return;
+  two.last = n;
+  seekFrame(n);
+  const d = n - two.from;
+  hud(`${d > 0 ? '▶ +' : d < 0 ? '◀ −' : ''}${(Math.abs(d) / fps).toFixed(1)} 秒`);
+}
 function cancelTaps() { if (taps) clearTimeout(taps.timer); taps = null; }
 stage.addEventListener('pointerup', endGesture);
 stage.addEventListener('pointercancel', endGesture);
 // 擋掉 iPad 的雙擊放大、捲動，以及 Apple Pencil「隨手寫」的攔截
 for (const t of ['touchstart', 'touchmove', 'touchend']) stage.addEventListener(t, e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
 
+// 畫筆開關：開了才能畫，避免不小心碰到畫面就多一個標記
+let penOn = false;
+function setPenOn(on) {
+  penOn = on;
+  $('bpen').classList.toggle('on', on);
+  stage.classList.toggle('pen', on);
+  $('zones').classList.toggle('pen', on);
+  setText('zoneR', on ? '播放 ▶' : '播放／暫停 ▶');
+  if (v.src) showZones(true);
+  showMsg(on ? '畫筆開啟：在影片上拖曳就能畫，會自動標記那一格。播放改用最右邊那一條。畫完再按 ✏️ 關掉。' : '畫筆關閉', on ? 3000 : 1200);
+}
+$('bpen').onclick = () => setPenOn(!penOn);
 function undoStroke() { const m = drawMarkAt(cur); if (!m) return; m.draw.pop(); save(); render(); }
 $('dundo').onclick = undoStroke;
 $('dclear').onclick = () => {
@@ -833,31 +900,75 @@ $('shDel').onclick = () => {
 };
 
 // ---------- 🎤 語音輸入（用瀏覽器內建的語音辨識；聲音會送到 Apple／Google 轉成文字） ----------
+// iPad 的 Safari 用「連續聽寫」很不穩（第一句正常，後面越來越慢、最後沒反應），
+// 所以改成：每次只聽一句，那一句收好就把它整個關掉，馬上自動開新的一輪接著聽，直到你按停止。
+// 你照平常講話就好，停下來想一想也沒關係，新的一輪已經在聽了。
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, recMark = null, recBase = '';
+let rec = null, recMark = null, micOn = false, micKill = null, lastHeard = 0;
 function setMicUI(on) { $('shMic').classList.toggle('rec', on); setText('shMic', on ? '■ 停止聽寫' : '🎤 語音輸入'); }
-function stopMic() { if (rec) { try { rec.stop(); } catch (_) {} } }
+function finishMic() {
+  clearTimeout(micKill);
+  setMicUI(false);
+  if (recMark) save();
+  recMark = null;
+}
+function stopMic() {
+  if (!micOn && !rec) return;
+  micOn = false;
+  const r = rec;
+  if (!r) { finishMic(); return; }
+  try { r.stop(); } catch (_) {}   // 先好好停，最後幾個字還收得到
+  clearTimeout(micKill);
+  // 保險：1 秒內 Safari 沒回報「停好了」，就直接當作停了，下次按 🎤 一定重新開始
+  micKill = setTimeout(() => { if (rec === r) { try { r.abort(); } catch (_) {} rec = null; finishMic(); } }, 1000);
+}
 function startMic(m) {
-  if (rec) { stopMic(); return; }
+  if (micOn) { stopMic(); return; }
   if (!m) return;
   if (!SR) { $('shNote').focus(); showMsg('這個瀏覽器不支援網頁語音辨識，請點說明欄、用鍵盤上的麥克風講。', 5000); return; }
-  recMark = m;
-  recBase = m.note.trim() ? m.note.trim() + '\n' : '';
-  rec = new SR();
-  rec.lang = 'zh-TW'; rec.continuous = true; rec.interimResults = true;
-  rec.onresult = e => {
-    let finalT = '', interim = '';
-    for (let i = 0; i < e.results.length; i++) { const t = e.results[i][0].transcript; if (e.results[i].isFinal) finalT += t; else interim += t; }
-    recMark.note = recBase + finalT + interim;
-    if (sheetMark === recMark) $('shNote').value = recMark.note;
-    if (!interim) save();
+  if (rec) { try { rec.abort(); } catch (_) {} rec = null; }   // 上一次沒關乾淨的，直接丟掉
+  clearTimeout(micKill);
+  recMark = m; micOn = true; lastHeard = performance.now();
+  if (m.note.trim()) m.note = m.note.replace(/\s+$/, '') + '\n';   // 每按一次 🎤 從新的一行開始
+  setMicUI(true);
+  listenOnce();
+}
+function listenOnce() {
+  if (!micOn || !recMark) return;
+  const r = new SR();
+  rec = r;
+  r.lang = 'zh-TW'; r.continuous = false; r.interimResults = true;
+  const mk = recMark;
+  // 這一輪要接在哪裡：前面已經有字、又不是換行或標點結尾，就補一個逗號
+  const base = mk.note && !/[\n，。！？、,.!?]$/.test(mk.note) ? mk.note + '，' : mk.note;
+  let got = false;
+  r.onresult = e => {
+    if (r !== rec && micOn) return;   // 已經被丟掉的舊的那一輪，不理它
+    let t = '';
+    for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
+    t = t.trim();
+    if (!t) return;
+    got = true; lastHeard = performance.now();
+    mk.note = base + t;
+    if (sheetMark === mk) $('shNote').value = mk.note;
   };
-  rec.onerror = e => {
-    const why = { 'not-allowed': '沒有麥克風權限，請允許使用麥克風', 'service-not-allowed': '這個瀏覽器不允許語音辨識，請改用 Safari', 'no-speech': '沒有聽到聲音', 'network': '語音辨識需要網路' }[e.error] || ('語音辨識錯誤：' + e.error);
+  r.onerror = e => {
+    if (r !== rec) return;
+    if (e.error === 'no-speech' || e.error === 'aborted') return;   // 沒講話：下一輪繼續聽
+    const why = { 'not-allowed': '沒有麥克風權限，請允許使用麥克風', 'service-not-allowed': '這個瀏覽器不允許語音辨識，請改用 Safari', 'network': '語音辨識需要網路', 'audio-capture': '抓不到麥克風' }[e.error] || ('語音辨識錯誤：' + e.error);
+    micOn = false;
     showMsg(why + '。也可以點說明欄、用鍵盤上的麥克風講。', 5000);
   };
-  rec.onend = () => { rec = null; setMicUI(false); if (recMark) { save(); recMark = null; } };
-  try { rec.start(); setMicUI(true); } catch (err) { rec = null; showMsg('無法開始語音辨識：' + err.message, 5000); }
+  r.onend = () => {
+    if (r !== rec) return;
+    rec = null;
+    if (got) save();
+    if (!micOn) { finishMic(); return; }
+    if (performance.now() - lastHeard > 30000) { micOn = false; finishMic(); showMsg('30 秒沒聽到聲音，已經停止聽寫。', 3000); return; }
+    listenOnce();   // 這一句收好了，馬上開下一輪
+  };
+  try { r.start(); }
+  catch (err) { rec = null; micOn = false; finishMic(); showMsg('聽寫中斷了，請再按一次 🎤。', 3000); }
 }
 $('shMic').onclick = () => startMic(sheetMark);
 
@@ -1099,6 +1210,7 @@ addEventListener('keydown', e => {
   else if (k === 'arrowleft') { e.preventDefault(); seekFrame(cur - (e.shiftKey ? Math.round(fps) : 1)); }
   else if (k === 'arrowright') { e.preventDefault(); seekFrame(cur + (e.shiftKey ? Math.round(fps) : 1)); }
   else if (k === 'm' || k === 'enter') { e.preventDefault(); const m = markHere(); if (m) openSheet(m); }
+  else if (k === 'p') setPenOn(!penOn);
   else if (k === 'i') setIn();
   else if (k === 'o') setOut();
   else if (k === 'v') { const m = markHere(); if (m) { openSheet(m); startMic(m); } }
